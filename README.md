@@ -1,46 +1,31 @@
-# 财联社电报采集器（macOS）
+# CLSCollector
 
-这是一个本地 macOS 命令行程序。它在财联社桌面客户端运行时，通过系统
-Accessibility API 读取电报列表，识别新增消息，去重后同时保存到 SQLite 和
-按日期组织的 Markdown 文件。
+通过 macOS 辅助功能读取财联社桌面端电报，自动去重并归档到 SQLite 和按日生成的 Markdown 文件。
 
-它不会解包或修改财联社客户端，也不会拦截网络通信。请仅在获得相应授权、
-遵守财联社用户协议和内容使用规则的前提下使用。
+采集器由 Swift 编写，运行在打开财联社客户端的 Mac 上。它监听系统辅助功能事件，并默认每两秒补扫一次。SQLite 适合查询和导出，Markdown 适合直接阅读和归档。采集和存储都在本机完成。
 
-## 环境
+## 快速开始
 
 - macOS 12 或更高版本
-- Xcode Command Line Tools
-- 财联社桌面客户端（默认 Bundle ID：
-  `com.cailianpress.CalilianPress`）
+- 支持 Swift 5.9 或更新版本的 Xcode 或 Command Line Tools
+- 财联社 macOS 桌面客户端
 
-## 构建
-
-从包含 `CLSCollector` 的目录执行：
+打开财联社并进入「电报」页面，然后在项目根目录执行以下命令。
 
 ```bash
-cd CLSCollector
 swift build -c release
+.build/release/cls-collector --once --verbose
 ```
 
-生成的程序位于：
-
-```text
-.build/release/cls-collector
-```
-
-## 第一次运行与授权
-
-也可以在 Finder 中直接双击 `start.command`。它会在需要时构建程序，然后启动
-采集器。
-
-先打开财联社并进入“电报”页面，然后运行：
+首次运行时，在「系统设置 → 隐私与安全性 → 辅助功能」中允许当前终端或 `cls-collector`，然后重新运行上面的采集命令。看到「新增」日志后，可以用下面的命令持续采集，按 `Control-C` 停止。
 
 ```bash
-.build/release/cls-collector --db ./data/cls_messages.sqlite3 --verbose
+./start.command
 ```
 
-默认输出：
+也可以在 Finder 中双击 `start.command`。脚本会在可执行文件缺失时自动构建。
+
+## 默认输出
 
 ```text
 data/
@@ -50,55 +35,30 @@ data/
     └── 2026-07-24.md
 ```
 
-macOS 会提示辅助功能权限。打开：
+Markdown 优先按发布时间归档，缺少发布时间时按采集时间归档。SQLite 和 Markdown 使用同一个内容哈希去重。采集数据保存在 `data/`，该目录已被 Git 忽略。
 
-```text
-系统设置 → 隐私与安全性 → 辅助功能
-```
+## 常用选项
 
-允许当前使用的终端；如果你从 Finder 或常驻服务直接运行采集器，则添加
-`.build/release/cls-collector`。授权后退出采集器并重新运行。
+以下命令在项目根目录运行。
 
-程序会一直等待财联社启动，并通过辅助功能事件与每两秒一次的兜底扫描采集
-消息。按 `Control-C` 停止。
+| 选项 | 用途 |
+| --- | --- |
+| `--once` | 扫描一次后退出 |
+| `--db PATH` | 指定 SQLite 文件 |
+| `--md-dir PATH` | 指定 Markdown 输出目录 |
+| `--no-markdown` | 只写 SQLite |
+| `--include-regex REGEX` | 仅保存正文命中正则的采集结果 |
+| `--poll-interval SECONDS` | 调整兜底扫描间隔，默认 2 秒，最短 0.5 秒 |
+| `--verbose` | 显示诊断日志 |
+| `--help` | 查看全部参数 |
 
-## 验证界面是否可读
-
-如果数据库没有数据，先在财联社的电报页面执行：
-
-```bash
-.build/release/cls-collector --dump-tree
-```
-
-输出中应当能看到电报时间和正文。如果只有按钮、窗口标题而没有正文，说明
-当前版本的财联社没有把正文暴露到辅助功能树，需要改用 OCR 或经授权的数据
-接口。
-
-扫描一次并退出：
+例如，用以下命令筛选包含「公告」或「回购」的消息。
 
 ```bash
-.build/release/cls-collector --once --verbose
+.build/release/cls-collector --include-regex '公告|回购'
 ```
 
-只采集包含特定关键词的电报：
-
-```bash
-.build/release/cls-collector \
-  --include-regex '涨停|公告|业绩|回购' \
-  --db ./data/cls_messages.sqlite3
-```
-
-修改 Markdown 输出目录：
-
-```bash
-.build/release/cls-collector --md-dir /path/to/notes/财联社
-```
-
-如果临时只需要 SQLite：
-
-```bash
-.build/release/cls-collector --no-markdown
-```
+筛选规则适用于扫描结果。启动时从 SQLite 回填到 Markdown 的历史记录沿用此前的采集结果。
 
 ## Markdown 格式
 
@@ -152,3 +112,27 @@ sqlite3 -header -csv ./data/cls_messages.sqlite3 \
 
 如果财联社只显示 `HH:mm`，程序会使用当天日期；若时间比当前时间晚超过五
 分钟，会按前一天处理，以兼容跨午夜运行。
+
+## 排查与使用范围
+
+如果没有采集到消息，先打开财联社的「电报」页面并确认辅助功能权限，再运行：
+
+```bash
+.build/release/cls-collector --dump-tree
+```
+
+如果输出只有窗口标题或按钮，先确认客户端已经加载电报，再检查辅助功能树。采集范围取决于客户端暴露的界面内容，客户端更新、页面切换或列表只加载部分消息都可能影响采集。调试输出可能含有当前窗口的文本，分享前请检查内容。
+
+采集依赖 macOS 图形会话和正在运行的桌面客户端。常见的 Linux 云服务器与 Docker 容器可以接收已导出的文件，采集器需要在 Mac 上运行。
+
+请在你有权保存和使用相关内容的范围内运行，并遵守财联社的用户协议和内容使用规则。
+
+## 测试
+
+```bash
+swift test
+```
+
+## 许可证
+
+项目代码采用 [MIT License](LICENSE)。财联社客户端和电报内容各自适用原有权利规则。
